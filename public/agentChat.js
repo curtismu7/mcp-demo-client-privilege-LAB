@@ -5,8 +5,10 @@
 // Nothing here calls the network. Text goes in as text, never as markup.
 
 export const GREETING =
-  "Hi, I'm this MCP client's assistant. I can list the tools you may use, show your account balances, search the help docs " +
-  'and move money between your accounts. Every tool call goes through the Privilege gateway, and its policy decides what I may do.';
+  "Hi, I'm this MCP client's assistant. Ask me for the tools you may use, your account balances, a search of the help docs " +
+  'or a move of money between your accounts. Every tool call goes through the Privilege gateway, and its policy decides what I may do. ' +
+  'In Mock the lab simulates the gateway and its answers; in Real I sign you in at the door you configure, the model picks a tool ' +
+  "from the gateway's list, and nothing is called from the chat.";
 
 // The prompts, in the visitor's words, grouped for the All prompts list. `case` is what caseFor reads each one to.
 export const PROMPTS = [
@@ -33,6 +35,8 @@ const AMOUNT = /\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?|\b(\d{1,3}(?:,\d{3
 const DEST = /\bto (?:my |the |our )?([a-z][a-z-]{1,30})\b/i;
 const cleanQuery = (q) => norm(q).replace(/^["'“”‘’]+|["'“”‘’.?!]+$/g, '').replace(/^["'“”‘’]+/, '').trim().slice(0, 120);
 
+const MAX_TEXT = 500; // longer text is read by its first 500 characters, so a pasted wall of text stays fast
+
 function amountOf(text) {
   const m = text.match(AMOUNT);
   if (!m) return null;
@@ -41,18 +45,32 @@ function amountOf(text) {
   return Number(cents ? `${whole}.${cents}` : whole);
 }
 
+// A transfer is a money verb followed by an amount or a destination. "Send me my balances" and "wire transfer limits"
+// name no money to move, so they are not one. The amount and the "to" are read after the verb ("I want to move ...").
+function transferOf(text) {
+  const at = text.search(TRANSFER);
+  if (at < 0) return null;
+  const after = text.slice(at);
+  const amount = amountOf(after);
+  const to = (after.match(DEST) || [])[1];
+  if (!amount && !to) return null;
+  return { amount, to: to ? to.toLowerCase() : null };
+}
+const namesAnotherCase = (s) => TOOLS.test(s) || BALANCES.test(s) || Boolean(transferOf(s));
+
 /** The case a text names, with the argument the engine needs, or the agent's question when it names none, two or a half. */
 export function caseFor(text) {
-  const t = norm(text);
+  const t = norm(text).slice(0, MAX_TEXT);
   if (!/[a-z]/i.test(t)) return { question: `I didn't catch a request there, so nothing ran. I can run ${OFFER}. Which one?` };
   const exact = PROMPTS.find((p) => p.text.toLowerCase() === t.toLowerCase());
   if (exact) {
     if (exact.case === 'search-docs') return { case: exact.case, args: { query: cleanQuery(t.match(SEARCH_FOR)[1]) } };
-    if (exact.case === 'transfer') return { case: exact.case, args: { amount: amountOf(t), to: t.match(DEST)[1].toLowerCase() } };
+    if (exact.case === 'transfer') return { case: exact.case, args: transferOf(t) };
     return { case: exact.case };
   }
 
-  // A docs search takes the rest of the text as its query, so "wire transfer limits" is not read as a transfer.
+  // A docs search takes the rest of the text as its query, so "wire transfer limits" is not read as a transfer. A query
+  // that goes on to ask for something else ("fees and show my balances") is two requests, in either order.
   const found = [];
   let rest = t;
   const sIn = t.match(SEARCH_IN);
@@ -60,22 +78,26 @@ export function caseFor(text) {
   if (sIn || sFor) {
     const m = sIn || sFor;
     rest = `${t.slice(0, m.index)} ${sIn ? m[2] : ''}`;
-    found.push({ case: 'search-docs', args: { query: cleanQuery(m[1]) } });
+    let query = cleanQuery(m[1]);
+    const parts = query.split(/\s+(?:and|then)\s+/i);
+    if (parts.length > 1 && parts.slice(1).some(namesAnotherCase)) {
+      rest = `${rest} ${parts.slice(1).join(' ')}`;
+      query = cleanQuery(parts[0]);
+    }
+    found.push({ case: 'search-docs', args: { query } });
   }
   if (TOOLS.test(rest)) found.push({ case: 'list-tools' });
   if (BALANCES.test(rest)) found.push({ case: 'balances' });
-  if (TRANSFER.test(rest)) found.push({ case: 'transfer' });
+  const transfer = transferOf(rest);
+  if (transfer) found.push({ case: 'transfer', args: transfer });
 
   if (found.length > 1) return { question: 'That asks for more than one thing. I do one at a time, so nothing ran: which one first?' };
   if (found.length === 0) return { question: `I can't act on that, so nothing ran. I can run ${OFFER}. Which one?` };
   const [only] = found;
   if (only.case === 'search-docs' && !only.args.query) return { question: 'What should I search the docs for? Nothing ran yet.' };
   if (only.case === 'transfer') {
-    const amount = amountOf(rest);
-    const to = (rest.match(DEST) || [])[1];
-    if (!amount) return { question: 'How much should I move, and to which account? Nothing ran yet.' };
-    if (!to) return { question: `Which account should the $${amount} go to? Nothing ran yet.` };
-    return { case: 'transfer', args: { amount, to: to.toLowerCase() } };
+    if (!only.args.amount) return { question: 'How much should I move, and to which account? Nothing ran yet.' };
+    if (!only.args.to) return { question: `Which account should the $${only.args.amount} go to? Nothing ran yet.` };
   }
   return only;
 }
@@ -139,10 +161,10 @@ export function mockReply(data) {
   if (Array.isArray(data.steps) && data.steps.length) {
     const list = el('ol', { class: 'turn-steps', 'aria-label': 'What happened' });
     for (const s of data.steps) {
-      list.append(el('li', {},
+      list.append(el('li', {}, el('div', { class: 'turn-step' },
         el('span', { class: 'turn-step__title', text: s.title }),
         el('span', { class: `flow-chip flow-chip--${TONE[s.tone] || 'plain'}`, text: s.status }),
-        el('code', { class: 'turn-step__call', text: s.call })));
+        el('code', { class: 'turn-step__call', text: s.call }))));
     }
     body.append(list);
   }

@@ -35,3 +35,14 @@ test('llmPath names the governed path and flags the direct one', () => {
   assert.match(llmPath('https://gw.example/llm/custom/v1'), /PRIVILEGE/);
   assert.match(llmPath('http://127.0.0.1:11434'), /NOT governed/);
 });
+
+// Real chat reply (spec docs/specs/2026-12-05-chat-agent-driver.md): the run's facts; the model only picks, from the gateway's list.
+test('realReply states what the gateway listed and what the model picked, never the model\'s prose', async () => {
+  const { realReply, pickedTools } = await import('./llm.js');
+  const tools = [{ name: 'get_balance' }, { name: 'search_docs' }];
+  assert.deepEqual(pickedTools(tools, [{ name: 'get_balance' }, 'search_docs', { name: 'invented_tool' }, null, 7]), ['get_balance', 'search_docs']);
+  assert.equal(realReply(tools, ['get_balance'], true), 'The gateway lists 2 tools you can use. The model picked get_balance for this request. Nothing was called.');
+  assert.match(realReply(tools, [], true), /picked none of them/);
+  assert.match(realReply(tools, [], false), /no usable pick/);
+  assert.match(realReply([{ name: 'x' }], [], false), /lists 1 tool you/);
+});

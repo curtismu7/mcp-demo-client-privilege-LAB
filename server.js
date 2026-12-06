@@ -3,7 +3,7 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { URL } from 'url';
-import { buildLlmRequest, readLlmReply, llmPath } from './llm.js';
+import { buildLlmRequest, readLlmReply, llmPath, pickedTools, realReply } from './llm.js';
 import { shelfInfo } from './shelfLink.js';
 import { hostAllowed, isLoopbackName, labAllowedHosts, parseHost, writeAllowed } from './safety.js';
 import { gatewayMcpUrl } from './mcpUrl.js';
@@ -819,17 +819,13 @@ function handleMockChat(prompt, res) {
     json(res, 200, { simulated: true, question: turn.question, reply: turn.question, obs: null, obsNote: NO_RUN_BEGAN });
     return;
   }
-  const hops = [{ direction: 'client->mcp', method: turn.tool ? 'tools/call' : 'tools/list' }, { direction: 'mcp->client', status: turn.status, method: turn.tool ? 'tools/call' : 'tools/list' }];
+  const method = turn.tool ? 'tools/call' : 'tools/list';
+  // A refusal is the gateway's answer to the call (gateway layer); an allowed call also has the tool server's answer.
+  const hops = turn.status >= 400
+    ? [{ direction: 'client->mcp', method, status: turn.status }]
+    : [{ direction: 'client->mcp', method }, { direction: 'mcp->client', status: turn.status, method }];
   const obsId = runLog.mock(() => runEvents({ kind: 'demo-chat-mock', steps: [], hops, who: 'the visitor (simulated by the lab, Mock)', scopes: [] }), { source: 'mock' });
   json(res, 200, { simulated: true, ...turn, ...(obsId ? { obs: { id: obsId } } : { obs: null, obsNote: NO_RUN_BEGAN }) });
-}
-
-// Real: the reply is the run's own facts. The model only picks tools (from the gateway's list); its prose is kept as a note, never the answer.
-function realReply(tools, picked, routed) {
-  const listed = `The gateway lists ${tools.length} ${tools.length === 1 ? 'tool' : 'tools'} you can use.`;
-  if (!routed) return `${listed} The model gave no usable pick, so nothing was chosen or called.`;
-  if (!picked.length) return `${listed} The model picked none of them for this request. Nothing was called.`;
-  return `${listed} The model picked ${picked.map((s) => s.name).join(', ')} for this request. Nothing was called.`;
 }
 
 async function handleDemoChat(req, res) {
@@ -958,9 +954,9 @@ async function handleDemoChat(req, res) {
 
     // Rule 27: the turn's steps and relay hops become the observability record, computed once. The head key is `obs`.
     const obsId = runLog.mock(() => runEvents({ kind: 'demo-chat', steps, hops: turnHops.splice(0), who: state.oauth.accessToken ? 'authenticated (this client holds an access token)' : 'not authenticated', scopes: String(state.config.scopes || '').split(/\s+/).filter(Boolean) }), { source: 'mock' });
-    const listedNames = new Set(state.tools.map((t) => t.name));
+    // Real: the reply is the run's own facts. The model only picks tools (from the gateway's list); its prose is kept as a note, never the answer.
     const routed = steps.includes('llm_routed');
-    const picked = routed ? suggestions.filter((s) => listedNames.has(s?.name)) : [];
+    const picked = routed ? pickedTools(state.tools, suggestions) : [];
     json(res, 200, {
       reply: realReply(state.tools, picked, routed),
       model_note: modelNote,

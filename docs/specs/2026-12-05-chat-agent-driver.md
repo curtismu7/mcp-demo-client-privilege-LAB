@@ -1,6 +1,6 @@
 # Chat drives the lab spec
 
-**Status:** draft   **Owner:** curtismu7
+**Status:** built (draft PR; owner merges)   **Owner:** curtismu7
 
 ## Goal
 Make the agent chat the primary driver of this lab (final UI standard §1 criterion 21, chat-driver sweep wave 2), in the lab's own vanilla JS UI (sweep §4 step 9: no React port). Today the chat sits at the bottom of the Connection column, starts with a prefilled textarea, has no greeting and no prompts, and in Mock it still signs in, lists tools at the gateway and calls a model.

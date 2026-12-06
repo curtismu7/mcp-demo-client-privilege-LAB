@@ -140,6 +140,16 @@ test('caseFor asks a question for text it cannot act on, and never falls back to
   assert.match(caseFor('move money to savings').question, /how much/i);
   assert.match(caseFor('move $500').question, /which account/i);
   assert.match(caseFor('show my balances and search the docs for fees').question, /one at a time/i);
+  // Review findings (2026-12-05): word order, a "to" before the verb, and "send"/"wire transfer" that are not a transfer.
+  assert.match(caseFor('search the docs for fees and show my balances').question, /one at a time/i);
+  assert.deepEqual(caseFor('search the docs for terms and conditions'), { case: 'search-docs', args: { query: 'terms and conditions' } });
+  assert.deepEqual(caseFor('I want to move $500 to savings'), { case: 'transfer', args: { amount: 500, to: 'savings' } });
+  assert.equal(caseFor('Send me my account balances').case, 'balances');
+  assert.ok(caseFor('what are the wire transfer limits?').question, 'a noun is not a transfer');
+  assert.ok(!/how much/i.test(caseFor('what are the wire transfer limits?').question));
+  const t0 = Date.now();
+  assert.ok(caseFor('find '.repeat(20000)).question);
+  assert.ok(Date.now() - t0 < 200, 'long input is capped, not slow');
 });
 
 // ---- The server: Mock makes no real call; a question runs nothing; steps are plain English and pass the gateway ----
@@ -244,6 +254,15 @@ test('Mock: each case answers from the simulated door with plain-English steps t
     assert.equal(seen.balances.status, 200);
     assert.match(seen['search-docs'].reply, /overdraft/i);
     assert.equal(seen['list-tools'].tools, undefined, 'Mock never overwrites the real tool list');
+    // The run record says the gateway refused the transfer: the refusal is on the gateway layer, and no resource row exists.
+    const rec = await new Promise((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port, path: `/api/run-record?runId=${seen.transfer.obs.id}`, headers: { host: `127.0.0.1:${port}` } }, (res) => {
+        let t = ''; res.on('data', (d) => { t += d; }); res.on('end', () => resolve(JSON.parse(t)));
+      }).on('error', reject);
+    });
+    const rows = (layer) => rec.record.rows.filter((r) => r.layer === layer);
+    assert.ok(rows('gateway').some((r) => r.outcome === 'refused'), 'the gateway layer holds the refusal');
+    assert.ok(!rows('resource').some((r) => r.outcome === 'refused'), 'the tool server never refused: it was never reached');
   });
 });
 

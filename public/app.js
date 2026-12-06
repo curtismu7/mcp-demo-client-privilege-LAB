@@ -288,7 +288,10 @@ async function ask(text) {
   appendChat('user', prompt);
   setThinking(true);
   try {
-    await saveConfigFromInputs();
+    // Saving the settings resets the server's MCP session and tool list, which only the Real path lists again; a Mock
+    // turn must leave the Connection panel's sign-in state as it was.
+    const { mode } = await api('/api/info');
+    if (mode === 'real') await saveConfigFromInputs();
     const data = await api('/api/demo/chat', { method: 'POST', body: { prompt } });
     if (data.simulated) {
       const reply = els.chatMessages.appendChild(mockReply(data));

@@ -511,7 +511,7 @@ details.chat-model > summary { cursor: pointer; font-weight: 700; font-size: .9r
 .prompt-group__title { margin: .5rem 0 .25rem; font-size: .8125rem; font-weight: 700; color: var(--muted); }
 .prompt-group__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .turn-steps { margin: .5rem 0 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: .35rem; }
-.turn-steps li { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.turn-step { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .turn-step__title { font-weight: 600; }
 .turn-step__call { flex-basis: 100%; font-size: .8125rem; color: var(--muted); overflow-wrap: anywhere; white-space: normal; }
 /* One column (phones, narrow windows): the panels stack at their own height, so the chat is not squeezed into a third of the screen. */
