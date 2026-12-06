@@ -70,7 +70,7 @@ http://127.0.0.1:6884/auth/callback
 1. Set **MCP URL** = your Privilege gateway (e.g. `https://mcp-gateway.example.invalid/mcp/`; the trailing slash matters on gateway v1.261112 and later, and the lab adds it when you leave it off)
 2. Set **OAuth Client ID** = your app's client ID
 3. Click **Sign In**
-4. Ask anything in chat — the LLM picks and explains the right tools
+4. Ask in the chat (the page opens on it). In Real the model picks tools from the gateway's list and the reply states what the gateway answered; nothing is called from the chat. In Mock the chat is simulated by the lab (no model, no gateway) and text it cannot act on gets a question back
 
 ## LLM
 

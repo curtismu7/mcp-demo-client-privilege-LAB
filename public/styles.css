@@ -147,7 +147,7 @@ button.primary:disabled {
 .layout {
   height: calc(100vh - 70px);
   display: grid;
-  grid-template-columns: var(--left-w, 320px) 6px minmax(0, 1fr) 6px var(--right-w, 360px);
+  grid-template-columns: var(--left-w, 380px) 6px minmax(0, 1fr) 6px var(--right-w, 360px);
   gap: 6px;
   padding: 12px;
 }
@@ -495,3 +495,26 @@ details.chat-model > summary { cursor: pointer; font-weight: 700; font-size: .9r
 #talktrack-panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(26rem, 90vw); overflow-y: auto; background: var(--surface); color: var(--text); border-left: 2px solid var(--accent); box-shadow: -4px 0 16px var(--shadow-ink); padding: 1rem; z-index: 50; white-space: pre-wrap; font-size: .875rem; line-height: 1.5; }
 #talktrack-panel h2 { margin-top: 0; }
 #talktrack-panel[hidden] { display: none; }
+
+/* The agent chat leads the first column (criterion 21): greeting, Try one chips, type box, All prompts. Tokens only. */
+.agent-chat { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.agent-chat .chatMessages { min-height: 220px; max-height: 46vh; }
+.bubble { overflow-wrap: anywhere; min-width: 0; }
+.bubble-who { display: flex; align-items: center; gap: .5rem; font-size: .8125rem; font-weight: 700; color: var(--muted); margin-bottom: .2rem; }
+.chat-try { display: flex; flex-direction: column; gap: 4px; }
+.chat-try__label { font-size: .8125rem; font-weight: 700; color: var(--muted); }
+.chat-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chat-chip, .prompt-item { width: auto; max-width: 100%; text-align: left; overflow-wrap: anywhere; }
+.chat-chip { border-radius: 999px; padding: .3rem .75rem; font-size: .85rem; }
+.prompt-item { width: 100%; padding: .35rem .6rem; font-size: .85rem; }
+.chat-prompts > summary { cursor: pointer; font-weight: 700; font-size: .9rem; }
+.prompt-group__title { margin: .5rem 0 .25rem; font-size: .8125rem; font-weight: 700; color: var(--muted); }
+.prompt-group__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.turn-steps { margin: .5rem 0 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: .35rem; }
+.turn-steps li { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.turn-step__title { font-weight: 600; }
+.turn-step__call { flex-basis: 100%; font-size: .8125rem; color: var(--muted); overflow-wrap: anywhere; white-space: normal; }
+/* One column (phones, narrow windows): the panels stack at their own height, so the chat is not squeezed into a third of the screen. */
+@media (max-width: 1100px) {
+  .layout { height: auto; }
+}

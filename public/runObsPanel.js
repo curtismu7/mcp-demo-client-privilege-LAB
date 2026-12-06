@@ -121,7 +121,7 @@ function Chain(chain, reasons) {
     const step = (name, label, ...children) => {
       const li = el('li', { class: 'ro-chain-step', 'data-testid': `ro-chain-step-${i}-${name}` });
       li.appendChild(el('span', { class: 'ro-chain-label', text: label }));
-      for (const c2 of children) li.appendChild(c2);
+      for (const c2 of children) if (c2) li.appendChild(c2); // a missing part (no chip) is null: skip it, as el() does
       return li;
     };
     const missing = (r) => el('span', { class: 'ro-chain-missing', text: `not logged${r ? `: ${txt(r)}` : ''}` });
