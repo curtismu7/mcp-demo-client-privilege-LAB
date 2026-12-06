@@ -3,12 +3,13 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { URL } from 'url';
-import { buildLlmRequest, readLlmReply, llmPath } from './llm.js';
+import { buildLlmRequest, readLlmReply, llmPath, pickedTools, realReply } from './llm.js';
 import { shelfInfo } from './shelfLink.js';
 import { hostAllowed, isLoopbackName, labAllowedHosts, parseHost, writeAllowed } from './safety.js';
 import { gatewayMcpUrl } from './mcpUrl.js';
 import { cimdClientIdUrl, clientDocument, serverSupportsCimd, setupGuideUrl } from './cimd.js';
 import { createFlow, redactBody, redactValue } from './flow.js';
+import { mockTurn } from './mockChat.js';
 
 // Privilege LLM-lane virtual key (when llmUrl points at <gateway>/llm/...). Env only.
 // LLM_API_KEY wins; HOSTED_LLM_VIRTUAL_KEY (the shared settings file's name for the hosted
@@ -810,11 +811,33 @@ async function callLocalLlm(messages) {
   return parsed;
 }
 
+// Mock's chat turn: the text is read to one case of the simulated door, or to a question that runs nothing. Nothing
+// here leaves the machine: no sign-in discovery, no gateway, no model (criterion 17; spec docs/specs/2026-12-05-chat-agent-driver.md).
+function handleMockChat(prompt, res) {
+  const turn = mockTurn(prompt);
+  if (turn.question) {
+    json(res, 200, { simulated: true, question: turn.question, reply: turn.question, obs: null, obsNote: NO_RUN_BEGAN });
+    return;
+  }
+  const method = turn.tool ? 'tools/call' : 'tools/list';
+  // A refusal is the gateway's answer to the call (gateway layer); an allowed call also has the tool server's answer.
+  const hops = turn.status >= 400
+    ? [{ direction: 'client->mcp', method, status: turn.status }]
+    : [{ direction: 'client->mcp', method }, { direction: 'mcp->client', status: turn.status, method }];
+  const obsId = runLog.mock(() => runEvents({ kind: 'demo-chat-mock', steps: [], hops, who: 'the visitor (simulated by the lab, Mock)', scopes: [] }), { source: 'mock' });
+  json(res, 200, { simulated: true, ...turn, ...(obsId ? { obs: { id: obsId } } : { obs: null, obsNote: NO_RUN_BEGAN }) });
+}
+
 async function handleDemoChat(req, res) {
   try {
     const body = await parseBody(req);
     const prompt = body.prompt || '';
     const steps = [];
+
+    if (state.mode !== 'real') {
+      handleMockChat(prompt, res);
+      return;
+    }
 
     if (!state.config.mcpUrl) {
       json(res, 400, { error: 'Set MCP URL first.', steps });
@@ -893,7 +916,7 @@ async function handleDemoChat(req, res) {
     state.tools = toolsResponse.result?.tools || [];
     steps.push(`tools_discovered:${state.tools.length}`);
 
-    let reply = `Connected. I found ${state.tools.length} tools.`;
+    let modelNote = null;
     let suggestions = [];
     try {
       const llm = await callLocalLlm([
@@ -917,7 +940,7 @@ async function handleDemoChat(req, res) {
       ]);
       const raw = readLlmReply(llm);
       const parsed = parseLlmRouterJson(raw);
-      reply = parsed.reply || reply;
+      modelNote = typeof parsed.reply === 'string' ? parsed.reply : null;
       suggestions = Array.isArray(parsed.suggested_tools) ? parsed.suggested_tools : [];
       steps.push('llm_routed');
     } catch (llmError) {
@@ -931,8 +954,12 @@ async function handleDemoChat(req, res) {
 
     // Rule 27: the turn's steps and relay hops become the observability record, computed once. The head key is `obs`.
     const obsId = runLog.mock(() => runEvents({ kind: 'demo-chat', steps, hops: turnHops.splice(0), who: state.oauth.accessToken ? 'authenticated (this client holds an access token)' : 'not authenticated', scopes: String(state.config.scopes || '').split(/\s+/).filter(Boolean) }), { source: 'mock' });
+    // Real: the reply is the run's own facts. The model only picks tools (from the gateway's list); its prose is kept as a note, never the answer.
+    const routed = steps.includes('llm_routed');
+    const picked = routed ? pickedTools(state.tools, suggestions) : [];
     json(res, 200, {
-      reply,
+      reply: realReply(state.tools, picked, routed),
+      model_note: modelNote,
       tools: state.tools.map((t) => ({ name: t.name, description: t.description || '' })),
       suggested_tools: suggestions,
       steps,

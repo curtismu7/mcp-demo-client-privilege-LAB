@@ -81,8 +81,12 @@ test('over the API: a demo turn answers its obs id, /api/run-record answers that
     for (let i = 0; i < 60 && !up; i += 1) { try { up = (await fetch(`http://127.0.0.1:${port}/api/health`)).ok; } catch { await new Promise((r) => setTimeout(r, 200)); } }
     assert.ok(up, 'the lab started');
     const base = `http://127.0.0.1:${port}`;
-    const turn = await fetch(`${base}/api/demo/chat`, { method: 'POST', headers: { 'content-type': 'application/json', origin: base }, body: JSON.stringify({ prompt: 'hello' }) }).then(async (r) => ({ status: r.status, body: await r.json() }));
+    const turn = await fetch(`${base}/api/demo/chat`, { method: 'POST', headers: { 'content-type': 'application/json', origin: base }, body: JSON.stringify({ prompt: 'List the tools I can use' }) }).then(async (r) => ({ status: r.status, body: await r.json() }));
     assert.ok(turn.body.obs?.id, 'a turn answers its obs id');
+    // A question back runs nothing, so it records no run (chat.test.js covers it); a case is a run.
+    const question = await fetch(`${base}/api/demo/chat`, { method: 'POST', headers: { 'content-type': 'application/json', origin: base }, body: JSON.stringify({ prompt: 'hello' }) }).then((r) => r.json());
+    assert.equal(question.obs, null);
+    assert.ok(question.question);
     const rec = await fetch(`${base}/api/run-record?runId=${turn.body.obs.id}`).then(async (r) => ({ status: r.status, body: await r.json() }));
     assert.equal(rec.status, 200);
     assert.deepEqual(await assertRunObservability(rec.body.record), []);

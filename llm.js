@@ -23,3 +23,19 @@ export function buildLlmRequest({ llmUrl, llmModel }, messages, apiKey = '') {
 export function readLlmReply(json) {
   return json?.message?.content || json?.choices?.[0]?.message?.content || json?.response || '';
 }
+
+// The Real chat reply (spec docs/specs/2026-12-05-chat-agent-driver.md): the run's own facts. The model only picks tools,
+// and only a name the gateway listed counts as a pick (a model may answer with objects or bare names).
+export function pickedTools(tools, suggestions) {
+  const listed = new Set((tools || []).map((t) => t.name));
+  const names = (Array.isArray(suggestions) ? suggestions : []).map((s) => (typeof s === 'string' ? s : s?.name));
+  return [...new Set(names.filter((n) => typeof n === 'string' && listed.has(n)))];
+}
+
+export function realReply(tools, picked, routed) {
+  const n = (tools || []).length;
+  const listed = `The gateway lists ${n} ${n === 1 ? 'tool' : 'tools'} you can use.`;
+  if (!routed) return `${listed} The model gave no usable pick, so nothing was chosen or called.`;
+  if (!picked.length) return `${listed} The model picked none of them for this request. Nothing was called.`;
+  return `${listed} The model picked ${picked.join(', ')} for this request. Nothing was called.`;
+}

@@ -4,6 +4,7 @@ import { mountPanel, headOf } from './runObsPanel.js';
 import { isPlaceholderMcpUrl } from './mcpUrlCheck.js';
 import { initTalkTrack } from './talkTrack.js';
 import { MCP_PRESETS, DEFAULT_PRESET_ID, presetForUrl } from './presets.js';
+import { mountAgentChat, mockReply } from './agentChat.js';
 
 // Keys that matter in this client's payloads: they stand out in both views of every JSON pane (Rule 24).
 const HOT = ['authenticated', 'warning', 'isError', 'suggested_tools'];
@@ -37,6 +38,8 @@ const els = {
   chatMessages: document.querySelector('#chatMessages'),
   chatPrompt: document.querySelector('#chatPrompt'),
   sendChatBtn: document.querySelector('#sendChatBtn'),
+  chatChips: document.querySelector('#chatChips'),
+  chatPromptList: document.querySelector('#chatPromptList'),
   chatThinking: document.querySelector('#chatThinking')
 };
 
@@ -275,16 +278,27 @@ function scheduleAutoRefresh() {
   }, uiState.autoRefresh.intervalMs);
 }
 
-async function sendDemoChat() {
-  const prompt = els.chatPrompt.value.trim();
+// The one handler for the chat (criterion 21): Send, Ctrl/Cmd+Enter, a Try one chip and an All prompts item all land here.
+// In Mock the server reads the text to a case of its simulated door, or to a question that runs nothing; in Real it
+// takes the real path (sign-in, the gateway's tools, the model's pick). The reply comes from the server's run.
+async function ask(text) {
+  const prompt = String(text || '').trim();
   if (!prompt) return;
 
   appendChat('user', prompt);
   setThinking(true);
   try {
-    await saveConfigFromInputs();
+    // Saving the settings resets the server's MCP session and tool list, which only the Real path lists again; a Mock
+    // turn must leave the Connection panel's sign-in state as it was.
+    const { mode } = await api('/api/info');
+    if (mode === 'real') await saveConfigFromInputs();
     const data = await api('/api/demo/chat', { method: 'POST', body: { prompt } });
-    if (data.authUrl) {
+    if (data.simulated) {
+      const reply = els.chatMessages.appendChild(mockReply(data));
+      // Show the reply from its first line (its answer), not from its last step.
+      els.chatMessages.scrollTop = Math.max(0, reply.offsetTop - els.chatMessages.offsetTop - 8);
+      runObsTool.set(headOf(data));
+    } else if (data.authUrl) {
       window.open(data.authUrl, '_blank', 'noopener,noreferrer');
       appendChat('assistant', `${data.reply} (Opened OAuth in new tab)`, data.steps || null);
     } else {
@@ -292,6 +306,7 @@ async function sendDemoChat() {
       appendChat('assistant', data.reply || 'Done.', {
         available_tools: availableTools,
         suggested_tools: data.suggested_tools || [],
+        model_note: data.model_note ?? null,
         steps: data.steps || []
       });
       runObsTool.set(headOf(data));
@@ -308,6 +323,8 @@ async function sendDemoChat() {
     setThinking(false);
   }
 }
+
+const chat = mountAgentChat({ messages: els.chatMessages, prompt: els.chatPrompt, sendBtn: els.sendChatBtn, chips: els.chatChips, list: els.chatPromptList }, ask);
 
 els.saveConfigBtn.addEventListener('click', async () => {
   try {
@@ -347,6 +364,7 @@ els.startAuthBtn.addEventListener('click', () => startAuth(false));
 document.querySelector('#reelReset').addEventListener('click', async () => {
   clearTimeout(signInRedirect);
   els.chatMessages.textContent = '';
+  chat.greet();
   els.eventLog.textContent = '';
   for (const pane of [els.rawRpcResult, els.toolResult, els.llmResult]) pane.textContent = '';
   try {
@@ -361,6 +379,7 @@ document.querySelector('#reelReset').addEventListener('click', async () => {
 // Restart: clear every message pane and start a fresh MCP session. Sign-in and settings are kept.
 els.restartBtn.addEventListener('click', async () => {
   els.chatMessages.textContent = '';
+  chat.greet();
   els.eventLog.textContent = '';
   for (const pane of [els.rawRpcResult, els.toolResult, els.llmResult]) pane.textContent = '';
   try {
@@ -374,17 +393,6 @@ els.restartBtn.addEventListener('click', async () => {
 
 els.listToolsBtn.addEventListener('click', async () => {
   await refreshToolsAuto();
-});
-
-els.sendChatBtn.addEventListener('click', async () => {
-  await sendDemoChat();
-});
-
-els.chatPrompt.addEventListener('keydown', async (event) => {
-  if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-    event.preventDefault();
-    await sendDemoChat();
-  }
 });
 
 els.callToolBtn.addEventListener('click', async () => {

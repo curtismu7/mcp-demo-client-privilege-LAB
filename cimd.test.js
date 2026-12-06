@@ -304,7 +304,7 @@ test('the page hides the placeholder address, explains the empty client ID, and 
   });
 });
 
-test('the banner says only the chat model is simulated, and the header has no stray logo letter', async () => {
+test('the banner says the chat is simulated in Mock and the sign-in is not, and the header has no stray logo letter', async () => {
   await withApp('', async (port) => {
     const html = await new Promise((resolve, reject) => {
       http.get({ host: '127.0.0.1', port, path: '/', headers: { host: `127.0.0.1:${port}` } }, (res) => {
@@ -312,8 +312,9 @@ test('the banner says only the chat model is simulated, and the header has no st
       }).on('error', reject);
     });
     assert.ok(!html.includes('SIMULATED, MOCK'), 'the old banner wording must be gone');
-    assert.equal((html.match(/MOCK mode: only the chat model is simulated/g) || []).length, 2, 'static markup and the script text');
-    assert.match(html, /REAL mode: the chat model call/);
+    assert.equal((html.match(/MOCK mode: the chat is simulated by this lab \(no model, no gateway call, nothing leaves this machine\)\. The Connection panel's sign-in/g) || []).length, 2, 'static markup and the script text');
+    assert.ok(!html.includes('only the chat model is simulated'), 'the old Mock wording (untrue since the chat went model-free) is gone');
+    assert.match(html, /REAL mode: the chat signs in and lists tools/);
     assert.ok(!html.includes('shell-logo'));
     assert.match(html, /<span class="shell-brand">MCP Privilege Demo Chat<\/span>/);
   });
