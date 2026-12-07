@@ -3,7 +3,7 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { URL } from 'url';
-import { buildLlmRequest, readLlmReply, llmPath, pickedTools, realReply } from './llm.js';
+import { buildLlmRequest, readLlmReply, llmPath, pickedTools, realReply, llmDefaults } from './llm.js';
 import { shelfInfo } from './shelfLink.js';
 import { hostAllowed, isLoopbackName, labAllowedHosts, parseHost, writeAllowed } from './safety.js';
 import { gatewayMcpUrl } from './mcpUrl.js';
@@ -12,9 +12,10 @@ import { createFlow, redactBody, redactValue } from './flow.js';
 import { mockTurn } from './mockChat.js';
 
 // Privilege LLM-lane virtual key (when llmUrl points at <gateway>/llm/...). Env only.
-// LLM_API_KEY wins; HOSTED_LLM_VIRTUAL_KEY (the shared settings file's name for the hosted
-// gateway's key) is the fallback, and HOSTED_LLM_GATEWAY_URL gives the matching lane base URL.
-const LLM_API_KEY = process.env.LLM_API_KEY || process.env.HOSTED_LLM_VIRTUAL_KEY || '';
+// llmDefaults: LLM_API_KEY wins with the hosted lane; else Polaris (POLARIS_LLM_*) when set; else the
+// hosted lane (HOSTED_LLM_*); else local Ollama. The key and its matching URL/model come from one place.
+const LLM_DEFAULTS = llmDefaults(process.env);
+const LLM_API_KEY = LLM_DEFAULTS.apiKey;
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT) || 6884;
 const STATIC_DIR = path.resolve('public');
@@ -35,9 +36,9 @@ const state = {
     mcpUrl: 'https://mcp-gateway.example.invalid/mcp/',
     clientId: '',
     scopes: 'openid profile email',
-    // The hosted Privilege LLM lane when the shared settings file provides it; local Ollama otherwise.
-    llmUrl: process.env.HOSTED_LLM_GATEWAY_URL ? `${process.env.HOSTED_LLM_GATEWAY_URL.replace(/\/+$/, '')}/llm/custom/v1` : 'http://127.0.0.1:11434',
-    llmModel: 'llama3.2:1b'
+    // Polaris or the hosted Privilege LLM lane when the shared settings file provides one; local Ollama otherwise.
+    llmUrl: LLM_DEFAULTS.llmUrl,
+    llmModel: LLM_DEFAULTS.llmModel
   },
   oauth: {
     accessToken: null,

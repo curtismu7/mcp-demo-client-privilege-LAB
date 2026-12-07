@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildLlmRequest, readLlmReply, llmPath } from './llm.js';
+import { buildLlmRequest, readLlmReply, llmPath, llmDefaults } from './llm.js';
 
 const msgs = [{ role: 'user', content: 'hi' }];
 
@@ -45,4 +45,27 @@ test('realReply states what the gateway listed and what the model picked, never 
   assert.match(realReply(tools, [], true), /picked none of them/);
   assert.match(realReply(tools, [], false), /no usable pick/);
   assert.match(realReply([{ name: 'x' }], [], false), /lists 1 tool you/);
+});
+
+test('llmDefaults: Polaris settings win over the hosted lane, with the Polaris model', () => {
+  const env = {
+    POLARIS_LLM_BASE_URL: 'https://gw.example/llm/custom/v1/', POLARIS_LLM_VIRTUAL_KEY: 'pol-key', POLARIS_LLM_MODEL: 'anthropic.Polaris.Model.Smart.High',
+    HOSTED_LLM_GATEWAY_URL: 'https://gw.example', HOSTED_LLM_VIRTUAL_KEY: 'hosted-key',
+  };
+  assert.deepEqual(llmDefaults(env), { apiKey: 'pol-key', llmUrl: 'https://gw.example/llm/custom/v1', llmModel: 'anthropic.Polaris.Model.Smart.High', source: 'polaris' });
+  const noModel = llmDefaults({ ...env, POLARIS_LLM_MODEL: '' });
+  assert.equal(noModel.llmModel, 'anthropic.Polaris.Model.Smart.Medium');
+  // The default URL then builds the gateway's chat completions route.
+  assert.equal(buildLlmRequest({ llmUrl: noModel.llmUrl, llmModel: noModel.llmModel }, msgs, noModel.apiKey).url, 'https://gw.example/llm/custom/v1/chat/completions');
+});
+
+test('llmDefaults: without Polaris the hosted lane and Ollama defaults are unchanged; LLM_API_KEY still wins', () => {
+  assert.deepEqual(llmDefaults({ HOSTED_LLM_GATEWAY_URL: 'https://gw.example/', HOSTED_LLM_VIRTUAL_KEY: 'hosted-key' }),
+    { apiKey: 'hosted-key', llmUrl: 'https://gw.example/llm/custom/v1', llmModel: 'llama3.2:1b', source: 'hosted' });
+  assert.deepEqual(llmDefaults({}), { apiKey: '', llmUrl: 'http://127.0.0.1:11434', llmModel: 'llama3.2:1b', source: 'local' });
+  const explicit = llmDefaults({ LLM_API_KEY: 'mine', POLARIS_LLM_BASE_URL: 'https://gw.example/llm/custom/v1', POLARIS_LLM_VIRTUAL_KEY: 'pol-key', HOSTED_LLM_GATEWAY_URL: 'https://gw.example' });
+  assert.equal(explicit.apiKey, 'mine');
+  assert.equal(explicit.source, 'hosted');
+  // Only one of the two Polaris settings is not Polaris.
+  assert.equal(llmDefaults({ POLARIS_LLM_BASE_URL: 'https://gw.example/llm/custom/v1' }).source, 'local');
 });
