@@ -8,6 +8,22 @@ export function llmPath(llmUrl) {
   return isLane(llmUrl) ? 'PRIVILEGE' : 'direct (NOT governed by Privilege)';
 }
 
+// The LLM defaults from the environment (spec AI-DEMO-Standalone docs/specs/2026-12-07-chat-agent-polaris.md):
+// an explicit LLM_API_KEY keeps the hosted lane as before; otherwise Polaris through the Privilege gateway
+// (key lab-polaris-llm-key) when both POLARIS_LLM_* settings are set; otherwise the hosted lane
+// (HOSTED_LLM_*); otherwise local Ollama. The key stays in the server; the UI only sees URL and model.
+export const POLARIS_DEFAULT_MODEL = 'anthropic.Polaris.Model.Smart.Medium';
+export function llmDefaults(env = {}) {
+  const v = (k) => String(env[k] ?? '').trim();
+  const trim = (u) => u.replace(/\/+$/, '');
+  if (!v('LLM_API_KEY') && v('POLARIS_LLM_BASE_URL') && v('POLARIS_LLM_VIRTUAL_KEY')) {
+    return { apiKey: v('POLARIS_LLM_VIRTUAL_KEY'), llmUrl: trim(v('POLARIS_LLM_BASE_URL')), llmModel: v('POLARIS_LLM_MODEL') || POLARIS_DEFAULT_MODEL, source: 'polaris' };
+  }
+  const apiKey = v('LLM_API_KEY') || v('HOSTED_LLM_VIRTUAL_KEY');
+  if (v('HOSTED_LLM_GATEWAY_URL')) return { apiKey, llmUrl: `${trim(v('HOSTED_LLM_GATEWAY_URL'))}/llm/custom/v1`, llmModel: 'llama3.2:1b', source: 'hosted' };
+  return { apiKey, llmUrl: 'http://127.0.0.1:11434', llmModel: 'llama3.2:1b', source: 'local' };
+}
+
 export function buildLlmRequest({ llmUrl, llmModel }, messages, apiKey = '') {
   const base = String(llmUrl).replace(/\/+$/, '');
   const headers = { 'Content-Type': 'application/json' };
